@@ -149,9 +149,12 @@ void main(){
     N=normalize(N+vec3(w.x,0.,w.y)*.08*uShimmer*up);
   }
   vec3 V=normalize(-P); float ndv=max(dot(N,V),0.);
-  float th=texture2D(tThick,vUv).r;
+  // Overlapping splats accumulate optical mass, which can be many times the
+  // real path length in the pooled center. Bound absorption in world units.
+  float mass=texture2D(tThick,vUv).r;
+  float th=1.55*(1.-exp(-mass*.75));
   vec3 ray=refract(-V,N,1./1.333);
-  float depth=clamp(th,.04,1.25);
+  float depth=.10+1.45*th;
   vec2 shift=(ray.xy/max(.28,-ray.z)+V.xy/max(.28,V.z))*depth;
   vec2 refracted=clamp(vUv+shift/(2.*uUnproj.xy*fl.r),0.,1.);
   vec4 transmitted=texture2D(tDiffuse,refracted);
@@ -175,13 +178,13 @@ void main(){
     // Clear liquid: what is behind it, tinted by how much liquid it passes through. Only a
     // coloured liquid scatters light of its own; clear water stays clear.
     float sat=max(max(uTint.r,uTint.g),uTint.b)-min(min(uTint.r,uTint.g),uTint.b);
-    vec3 clear=behind*exp(-(vec3(1.)-uTint)*th*2.6)+uTint*(1.-exp(-th*1.4))*.36*(.12+.88*sat);
+    vec3 clear=behind*exp(-(vec3(1.)-uTint)*th*2.6)+uTint*(1.-exp(-th*1.4))*.36*(.04+.69*sat);
     // Painted liquid: the tint lit by the environment and the key light.
     vec3 paint=uTint*(irradiance*.9+.28*max(dot(Ns,L1),0.)+.06);
     vec3 body=mix(clear,paint,uOpaque)*(1.-uMetal);
     float shine=mix(120.,10.,uRough);
     float spec=(pow(max(dot(N,normalize(L1+V)),0.),shine)*1.6+pow(max(dot(N,normalize(L2+V)),0.),shine*.35)*.3)*inner*(1.-uRough*.6);
-    col=body*(1.-F)+refl*F+spec+uTint*pow(1.-ndvs,3.)*.12*(1.-uMetal);
+    col=body*(1.-F)+refl*F+spec*(.28+.72*max(uOpaque,uMetal))+uTint*pow(1.-ndvs,3.)*.12*(1.-uMetal);
   } else {
     float fres=.03+.97*pow(1.-ndv,5.);
     vec3 absorb=exp(-(vec3(1.)-uTint)*th*2.6);
@@ -201,7 +204,9 @@ void main(){
   }
 
   /** The particle geometry from `sampleMatter` (shared with the sprite Points). */
-  setGeometry(geometry: THREE.BufferGeometry): void {
+  setGeometry(geometry: THREE.BufferGeometry, scale = 1): void {
+    this.liquidPoints.scale.setScalar(scale);
+    this.thickPoints.scale.setScalar(scale);
     this.liquidPoints.geometry = geometry;
     this.thickPoints.geometry = geometry;
   }
