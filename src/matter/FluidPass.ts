@@ -134,7 +134,7 @@ vec3 edge(vec2 uv,vec3 P,vec2 o){
 }
 void main(){
   vec4 scene=texture2D(tDiffuse,vUv); vec4 fl=texture2D(tFluid,vUv);
-  float cov=smoothstep(.3,.62,fl.g)*uMix;
+  float cov=smoothstep(.34,.76,fl.g)*uMix;
   if(fl.r<=0.||cov<=0.){ gl_FragColor=scene; return; }
   vec3 P=vpos(vUv,fl.r);
   // A lone droplet pixel has no neighbours to take a slope from: face it at the camera
@@ -150,7 +150,12 @@ void main(){
   }
   vec3 V=normalize(-P); float ndv=max(dot(N,V),0.);
   float th=texture2D(tThick,vUv).r;
-  vec3 behind=texture2D(tDiffuse,clamp(vUv+N.xy*.09,0.,1.)).rgb;
+  vec3 ray=refract(-V,N,1./1.333);
+  float depth=clamp(th,.04,1.25);
+  vec2 shift=(ray.xy/max(.28,-ray.z)+V.xy/max(.28,V.z))*depth;
+  vec2 refracted=clamp(vUv+shift/(2.*uUnproj.xy*fl.r),0.,1.);
+  vec4 transmitted=texture2D(tDiffuse,refracted);
+  vec3 behind=transmitted.rgb;
   float inner=smoothstep(.62,.95,fl.g);
   vec3 L1=normalize(vec3(-.45,.75,.55)), L2=normalize(vec3(.6,.2,.8));
   vec3 col;
@@ -159,7 +164,7 @@ void main(){
     // real environment, a body that is either clear, painted or absent (metal).
     // Normals at the silhouette come from depth edges and are unreliable; shade those
     // pixels with a camera-facing normal instead, so a metal rim reflects rather than goes black.
-    vec3 Ns=normalize(mix(vec3(0.,0.,1.),N,.15+.85*inner));
+    vec3 Ns=normalize(mix(N,vec3(0.,0.,1.),.12*(1.-inner)));
     float ndvs=max(dot(Ns,V),0.);
     float lodRough=uRough*uEnvLod;
     vec3 R=reflect(-V,Ns);
@@ -186,7 +191,11 @@ void main(){
     col=mix(body,refl,fres*inner)+spec+uTint*pow(1.-ndv,3.)*.3;
   }
   if(any(isnan(col))||any(isinf(col))) col=scene.rgb;
-  gl_FragColor=vec4(mix(scene.rgb,col,cov),scene.a);
+  float fresnel=.025+.975*pow(1.-ndv,5.);
+  float finish=max(max(uMetal,uOpaque),fresnel+.14*(1.-fresnel));
+  float surfaceAlpha=finish+(1.-finish)*transmitted.a;
+  float alpha=mix(scene.a,surfaceAlpha,cov);
+  gl_FragColor=vec4(mix(scene.rgb,col,cov),alpha);
 }`,
     });
   }
