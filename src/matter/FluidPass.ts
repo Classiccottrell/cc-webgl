@@ -134,7 +134,7 @@ vec3 edge(vec2 uv,vec3 P,vec2 o){
 }
 void main(){
   vec4 scene=texture2D(tDiffuse,vUv); vec4 fl=texture2D(tFluid,vUv);
-  float cov=smoothstep(.3,.62,fl.g)*uMix;
+  float cov=smoothstep(.34,.76,fl.g)*uMix;
   if(fl.r<=0.||cov<=0.){ gl_FragColor=scene; return; }
   vec3 P=vpos(vUv,fl.r);
   // A lone droplet pixel has no neighbours to take a slope from: face it at the camera
@@ -149,8 +149,16 @@ void main(){
     N=normalize(N+vec3(w.x,0.,w.y)*.08*uShimmer*up);
   }
   vec3 V=normalize(-P); float ndv=max(dot(N,V),0.);
-  float th=texture2D(tThick,vUv).r;
-  vec3 behind=texture2D(tDiffuse,clamp(vUv+N.xy*.09,0.,1.)).rgb;
+  // Overlapping splats accumulate optical mass, which can be many times the
+  // real path length in the pooled center. Bound absorption in world units.
+  float mass=texture2D(tThick,vUv).r;
+  float th=1.55*(1.-exp(-mass*.75));
+  vec3 ray=refract(-V,N,1./1.333);
+  float depth=.10+1.45*th;
+  vec2 shift=(ray.xy/max(.28,-ray.z)+V.xy/max(.28,V.z))*depth;
+  vec2 refracted=clamp(vUv+shift/(2.*uUnproj.xy*fl.r),0.,1.);
+  vec4 transmitted=texture2D(tDiffuse,refracted);
+  vec3 behind=transmitted.rgb;
   float inner=smoothstep(.62,.95,fl.g);
   vec3 L1=normalize(vec3(-.45,.75,.55)), L2=normalize(vec3(.6,.2,.8));
   vec3 col;
@@ -159,7 +167,7 @@ void main(){
     // real environment, a body that is either clear, painted or absent (metal).
     // Normals at the silhouette come from depth edges and are unreliable; shade those
     // pixels with a camera-facing normal instead, so a metal rim reflects rather than goes black.
-    vec3 Ns=normalize(mix(vec3(0.,0.,1.),N,.15+.85*inner));
+    vec3 Ns=normalize(mix(N,vec3(0.,0.,1.),.12*(1.-inner)));
     float ndvs=max(dot(Ns,V),0.);
     float lodRough=uRough*uEnvLod;
     vec3 R=reflect(-V,Ns);
@@ -170,13 +178,13 @@ void main(){
     // Clear liquid: what is behind it, tinted by how much liquid it passes through. Only a
     // coloured liquid scatters light of its own; clear water stays clear.
     float sat=max(max(uTint.r,uTint.g),uTint.b)-min(min(uTint.r,uTint.g),uTint.b);
-    vec3 clear=behind*exp(-(vec3(1.)-uTint)*th*2.6)+uTint*(1.-exp(-th*1.4))*.36*(.12+.88*sat);
+    vec3 clear=behind*exp(-(vec3(1.)-uTint)*th*2.6)+uTint*(1.-exp(-th*1.4))*.36*(.04+.69*sat);
     // Painted liquid: the tint lit by the environment and the key light.
     vec3 paint=uTint*(irradiance*.9+.28*max(dot(Ns,L1),0.)+.06);
     vec3 body=mix(clear,paint,uOpaque)*(1.-uMetal);
     float shine=mix(120.,10.,uRough);
     float spec=(pow(max(dot(N,normalize(L1+V)),0.),shine)*1.6+pow(max(dot(N,normalize(L2+V)),0.),shine*.35)*.3)*inner*(1.-uRough*.6);
-    col=body*(1.-F)+refl*F+spec+uTint*pow(1.-ndvs,3.)*.12*(1.-uMetal);
+    col=body*(1.-F)+refl*F+spec*(.28+.72*max(uOpaque,uMetal))+uTint*pow(1.-ndvs,3.)*.12*(1.-uMetal);
   } else {
     float fres=.03+.97*pow(1.-ndv,5.);
     vec3 absorb=exp(-(vec3(1.)-uTint)*th*2.6);
@@ -186,13 +194,19 @@ void main(){
     col=mix(body,refl,fres*inner)+spec+uTint*pow(1.-ndv,3.)*.3;
   }
   if(any(isnan(col))||any(isinf(col))) col=scene.rgb;
-  gl_FragColor=vec4(mix(scene.rgb,col,cov),scene.a);
+  float fresnel=.025+.975*pow(1.-ndv,5.);
+  float finish=max(max(uMetal,uOpaque),fresnel+.14*(1.-fresnel));
+  float surfaceAlpha=finish+(1.-finish)*transmitted.a;
+  float alpha=mix(scene.a,surfaceAlpha,cov);
+  gl_FragColor=vec4(mix(scene.rgb,col,cov),alpha);
 }`,
     });
   }
 
   /** The particle geometry from `sampleMatter` (shared with the sprite Points). */
-  setGeometry(geometry: THREE.BufferGeometry): void {
+  setGeometry(geometry: THREE.BufferGeometry, scale = 1): void {
+    this.liquidPoints.scale.setScalar(scale);
+    this.thickPoints.scale.setScalar(scale);
     this.liquidPoints.geometry = geometry;
     this.thickPoints.geometry = geometry;
   }

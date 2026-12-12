@@ -25,15 +25,19 @@ vec3 rotAxis(vec3 v,vec3 a,float ang){return v*cos(ang)+cross(a,v)*sin(ang)+a*do
 // lower half and spreads into a pool at floorY. In the last stretch of Disperse it stops
 // moving and slumps flat: a puddle is the end state.
 vec3 liquidAt(vec3 p,float e,float t,float floorY){
-  float settle=smoothstep(.6,1.,e);
-  vec3 q=p+field(p*1.1,t*.25)*.14*e*(1.-.45*e)*(1.-.9*settle);
-  float sag=.5+.5*snoise(p*1.3+7.);
-  q.y-=e*(.6+sag*.7)*(1.+(1.-p.y)*.3);
-  q.y-=smoothstep(.2,.7,snoise(vec3(p.xz*1.8,4.2)))*smoothstep(.3,-.9,p.y)*e*.9;
-  q.y-=settle*1.6;
-  // Below the floor, matter spreads outward; what arrives last sits highest, so the
-  // puddle domes slightly.
-  if(q.y<floorY){float over=floorY-q.y;q.xz*=1.+over*.45;q.y=floorY+.2*(1.-smoothstep(0.,2.6,over))+sin(over*9.+t*2.)*.01*(1.-settle);}
+  float fall=smoothstep(0.,.94,e);
+  float spread=smoothstep(.18,1.,e);
+  vec3 q=p;
+  q.xz*=1.+spread*vec2(.65,.45);
+  q.xz+=field(p*.85,t*.21).xz*.048*sin(e*3.14159);
+  float r=length(p.xz);
+  float crown=.035+.13*(1.-smoothstep(.12,1.05,r));
+  float rim=.038*exp(-pow((r-.86)/.12,2.));
+  float wave=.047*sin(r*16.-e*15.)*exp(-pow((r-e*.97)/.31,2.))*sin(e*3.14159);
+  float pool=floorY+.032+crown*clamp(p.y*.5+.5,0.,1.)+rim+wave;
+  q.y=mix(p.y,pool,fall);
+  // Lower layers reach the floor first. The shallow cap preserves a rounded lip.
+  q.y=max(floorY+.015,q.y-.21*sin(fall*3.14159)*(1.-p.y*.55));
   return q;
 }
 `;
