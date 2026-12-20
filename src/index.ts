@@ -26,3 +26,6 @@ export { EventBus } from './events/EventBus.js';
 export type { CCWebGLEventMap } from './events/EventBus.js';
 
 export { probeWebGLCapability, mountFallback, wireContextLoss } from './errors/ErrorBoundary.js';
+
+export { BUILD } from './build.js';
+export type { BuildInfo } from './build.js';
