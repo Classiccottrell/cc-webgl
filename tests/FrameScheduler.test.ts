@@ -29,6 +29,8 @@ describe('FrameScheduler', () => {
 
   afterEach(() => {
     if (originalHidden) Object.defineProperty(document, 'hidden', originalHidden);
+    // happy-dom's `hidden` is inherited, so a test's own override must be deleted, not restored.
+    else Reflect.deleteProperty(document, 'hidden');
   });
 
   it('clamps dt to 0.1s max', () => {
