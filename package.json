@@ -22,6 +22,7 @@
   ],
   "scripts": {
     "build": "tsc --emitDeclarationOnly && vite build",
+    "check": "npm run typecheck && npm run typecheck:example && npm test && npm run build && node scripts/check-dist.mjs",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "typecheck:example": "tsc -p example/tsconfig.json --noEmit",

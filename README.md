@@ -25,6 +25,12 @@ local file dependency during in-workspace development:
 }
 ```
 
+A `file:` dependency imports this checkout's `dist/`, not `src/`. After pulling or
+merging `main`, run `npm run build` here, or every consumer linked to this checkout keeps
+running the old code. `import { BUILD } from 'cc-webgl'` reports the commit the running
+build came from and whether it had uncommitted changes; compare it with
+`git rev-parse HEAD` in this checkout.
+
 For consumers that are independently cloned/remoted repos (cannot rely on a sibling
 `Projects/` folder existing), the escape hatch is a git-tag pin once `cc-webgl` has its
 own remote: `"cc-webgl": "github:<org>/cc-webgl#v0.1.0"`. Not available until `cc-webgl`
@@ -79,6 +85,7 @@ From `Projects/cc-webgl/`:
 
 ```bash
 npm install
+npm run check             # the merge gate: both typechecks, tests, build, and dist/ stamped with HEAD
 npm run build             # tsc --emitDeclarationOnly, then vite build (multi-entry: `.` + `./react`)
 npm run typecheck         # tsc --noEmit (src/ only)
 npm run typecheck:example # tsc -p example/tsconfig.json --noEmit (example/ only; root tsconfig excludes it)
