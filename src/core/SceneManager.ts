@@ -58,6 +58,12 @@ export class SceneManager {
     return this.quality;
   }
 
+  /** The frame loop once mounted (null before): setManual(true) and step(dt) run exact frames, and
+   * captureFrame copies one. */
+  get frameScheduler(): FrameScheduler | null {
+    return this.scheduler;
+  }
+
   async mount(): Promise<void> {
     const profile = this.quality.profile;
     if (profile.tier === 'FALLBACK') {
@@ -121,7 +127,8 @@ export class SceneManager {
       this.resizeManager!.evaluate();
       this.context!.scroll = this.scrollBridge!.scroll;
       this.context!.quality = this.quality.profile;
-      this.quality.reportFrameTime(frame.dt * 1000);
+      // A stepped frame's dt is chosen by the caller and says nothing about speed.
+      if (!this.scheduler!.isManual) this.quality.reportFrameTime(frame.dt * 1000);
       this.scene.update(frame);
       this.rendererManager!.render(this.context!.scene, this.context!.camera);
     });

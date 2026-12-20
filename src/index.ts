@@ -4,6 +4,7 @@ export * from './types.js';
 
 export { SceneManager } from './core/SceneManager.js';
 export { RendererManager } from './core/RendererManager.js';
+export { captureFrame } from './core/captureFrame.js';
 export { CameraManager } from './core/CameraManager.js';
 export { FrameScheduler } from './core/FrameScheduler.js';
 export type { FrameTask } from './core/FrameScheduler.js';

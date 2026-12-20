@@ -41,6 +41,33 @@ to avoid duplicate THREE copies / dual GL contexts. `react`, `gsap`, `lenis` are
 optional peers, only needed if the consumer uses the `cc-webgl/react` adapter subpath
 or attaches a GSAP/Lenis bridge.
 
+## Exact frames and captures
+
+`FrameScheduler` can stop its animation-frame loop and run frames on demand, for captures,
+visual tests and video export:
+
+```ts
+const manager = new SceneManager(container, scene);
+await manager.mount();
+const scheduler = manager.frameScheduler!;
+scheduler.setManual(true); // straight after mount(), before any live frame runs
+
+const shot = captureFrame(scheduler, container.querySelector('canvas')!);
+scheduler.step(1 / 30); // one frame of exactly 1/30 s, with no clamp and no speed
+const image = await shot; // a 2D canvas: toBlob, toDataURL or getImageData
+```
+
+- `step(dt)` runs every frame task once and advances `elapsed`, `frame` and `now` by `dt`, so a
+  scene that animates from its `FrameState` repeats exactly, run after run. A scene that reads
+  `performance.now()` or `Date.now()` itself does not. `step(0)` redraws the current frame.
+- `captureFrame` copies the canvas after every task of the next frame, in the same task as its
+  draws. A WebGL canvas without `preserveDrawingBuffer` reads back empty once the browser has
+  presented it, so a copy taken later, from a timer or an event handler, is transparent.
+- `SceneManager` does not report stepped frames to `QualityManager`, so a slow fixed step does not
+  lower the quality tier partway through a capture.
+- `setManual(false)` restarts the live loop without a jump in `dt`. `captureFrame` works on the
+  live loop too, and `scheduler.afterNextFrame(callback)` is the hook it is built on.
+
 ## Matter (`cc-webgl/matter`)
 
 Optional subpath: forms made of particles that can hold together, shatter, melt or
