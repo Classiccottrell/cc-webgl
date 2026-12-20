@@ -17,10 +17,10 @@ export interface QualityProfile {
 }
 
 export interface FrameState {
-  readonly dt: number; // seconds, clamped (max 0.1, source constant per Mascot3D L131)
+  readonly dt: number; // seconds, clamped (max 0.1, source constant per Mascot3D L131); exact in FrameScheduler.step()
   readonly elapsed: number; // seconds since scheduler start
   readonly frame: number; // monotonically incrementing frame count
-  readonly now: number; // performance.now() at this tick
+  readonly now: number; // performance.now() at this tick; in manual mode, advanced by each step's dt
 }
 
 export interface ViewportState {

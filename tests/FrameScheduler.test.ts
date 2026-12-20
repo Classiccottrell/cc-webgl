@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { FrameScheduler } from '../src/core/FrameScheduler.js';
+import type { FrameState } from '../src/types.js';
 
 // Fake rAF: manually stepped via `flush()`, no real timers.
 function makeFakeRaf() {
@@ -130,4 +131,85 @@ describe('FrameScheduler', () => {
     expect(count).toBe(1);
     expect(scheduler.isRunning).toBe(false);
   });
+
+  it('manual mode stops the loop and step() runs exact frames', () => {
+    let now = 1000;
+    const fake = makeFakeRaf();
+    const scheduler = new FrameScheduler({
+      requestAnimationFrame: fake.requestAnimationFrame,
+      cancelAnimationFrame: fake.cancelAnimationFrame,
+      now: () => now,
+    });
+    const seen: FrameState[] = [];
+    scheduler.addTask((frame) => seen.push(frame));
+    scheduler.start();
+    scheduler.setManual(true);
+    expect(scheduler.isManual).toBe(true);
+
+    now = 5000;
+    fake.flush(now); // the cancelled frame never runs
+    expect(seen).toEqual([]);
+
+    scheduler.setSpeed(2); // speed and the 0.1 s clamp apply to the live loop only
+    expect(scheduler.step(0.25)).toEqual({ dt: 0.25, elapsed: 0.25, frame: 1, now: 1250 });
+    scheduler.step(0.25);
+    expect(seen.map((f) => [f.dt, f.elapsed, f.frame, f.now])).toEqual([
+      [0.25, 0.25, 1, 1250],
+      [0.25, 0.5, 2, 1500],
+    ]);
+    scheduler.stop();
+  });
+
+  it('step() refuses live mode and a bad dt', () => {
+    const scheduler = new FrameScheduler({
+      requestAnimationFrame: () => 1,
+      cancelAnimationFrame: () => {},
+      now: () => 0,
+    });
+    expect(() => scheduler.step(0.1)).toThrow(/setManual/);
+    scheduler.setManual(true);
+    expect(() => scheduler.step(-1)).toThrow(RangeError);
+    expect(() => scheduler.step(Number.NaN)).toThrow(RangeError);
+  });
+
+  it('leaving manual mode resumes the loop without a dt spike', () => {
+    let now = 0;
+    const fake = makeFakeRaf();
+    const scheduler = new FrameScheduler({
+      requestAnimationFrame: fake.requestAnimationFrame,
+      cancelAnimationFrame: fake.cancelAnimationFrame,
+      now: () => now,
+    });
+    const dts: number[] = [];
+    scheduler.addTask((frame) => dts.push(frame.dt));
+    scheduler.start();
+    scheduler.setManual(true);
+    now = 60_000;
+    scheduler.setManual(false);
+    now = 60_016;
+    fake.flush(now);
+    expect(dts).toHaveLength(1);
+    expect(dts[0]).toBeCloseTo(0.016, 6);
+    scheduler.stop();
+  });
+
+  it('neither start() nor a visibility change restarts the loop in manual mode', () => {
+    const fake = makeFakeRaf();
+    let requests = 0;
+    const scheduler = new FrameScheduler({
+      requestAnimationFrame: (cb) => {
+        requests += 1;
+        return fake.requestAnimationFrame(cb);
+      },
+      cancelAnimationFrame: fake.cancelAnimationFrame,
+      now: () => 0,
+    });
+    scheduler.setManual(true);
+    scheduler.start();
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => false });
+    document.dispatchEvent(new Event('visibilitychange'));
+    expect(requests).toBe(0);
+    scheduler.stop();
+  });
+
 });
