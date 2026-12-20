@@ -8,9 +8,11 @@ export type FrameTask = (frame: FrameState) => void;
  * phase execution (input -> scroll -> animation -> scene.update -> render, per
  * blueprint §5). Public shape mirrors linefield/shared/anim.js's createLoop
  * (start/stop/setSpeed/isRunning) but adds dt clamp + visibilitychange pause, neither
- * present in that source. setManual/step stop the loop and run exact frames. */
+ * present in that source. setManual/step stop the loop and run exact frames, and afterNextFrame
+ * runs a callback once at the end of the next frame, before the browser clears the drawing buffer. */
 export class FrameScheduler {
   private tasks: FrameTask[] = [];
+  private afterFrame: FrameTask[] = [];
   private rafId: number | null = null;
   private lastTime = 0;
   private elapsed = 0;
@@ -42,6 +44,16 @@ export class FrameScheduler {
     return () => {
       const idx = this.tasks.indexOf(task);
       if (idx !== -1) this.tasks.splice(idx, 1);
+    };
+  }
+
+  /** Runs `callback` once, after every task of the next frame (a live tick or a step), in the same
+   * task as that frame's draws. Returns a function that cancels it. */
+  afterNextFrame(callback: FrameTask): () => void {
+    this.afterFrame.push(callback);
+    return () => {
+      const idx = this.afterFrame.indexOf(callback);
+      if (idx !== -1) this.afterFrame.splice(idx, 1);
     };
   }
 
@@ -121,6 +133,11 @@ export class FrameScheduler {
     const frameState: FrameState = { dt, elapsed: this.elapsed, frame: this.frame, now };
     for (const task of this.tasks) {
       task(frameState);
+    }
+    if (this.afterFrame.length > 0) {
+      const callbacks = this.afterFrame;
+      this.afterFrame = [];
+      for (const callback of callbacks) callback(frameState);
     }
     return frameState;
   }

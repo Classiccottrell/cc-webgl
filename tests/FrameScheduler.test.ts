@@ -212,4 +212,20 @@ describe('FrameScheduler', () => {
     scheduler.stop();
   });
 
+  it('afterNextFrame runs once, after every task of the next frame, and can be cancelled', () => {
+    const scheduler = new FrameScheduler({
+      requestAnimationFrame: () => 1,
+      cancelAnimationFrame: () => {},
+      now: () => 0,
+    });
+    scheduler.setManual(true);
+    const log: string[] = [];
+    scheduler.addTask((frame) => log.push(`task ${frame.frame}`));
+    scheduler.afterNextFrame((frame) => log.push(`after ${frame.frame}`));
+    const cancel = scheduler.afterNextFrame(() => log.push('cancelled'));
+    cancel();
+    scheduler.step(0.1);
+    scheduler.step(0.1);
+    expect(log).toEqual(['task 1', 'after 1', 'task 2']);
+  });
 });

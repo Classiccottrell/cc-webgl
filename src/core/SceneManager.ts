@@ -58,7 +58,8 @@ export class SceneManager {
     return this.quality;
   }
 
-  /** The frame loop once mounted (null before): setManual(true) and step(dt) run exact frames. */
+  /** The frame loop once mounted (null before): setManual(true) and step(dt) run exact frames, and
+   * captureFrame copies one. */
   get frameScheduler(): FrameScheduler | null {
     return this.scheduler;
   }
