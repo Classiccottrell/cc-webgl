@@ -90,6 +90,14 @@ const w = matterFormWeights(form);
 fluid.enabled = w.liquid > 0.01; fluid.mix = w.liquid;
 ```
 
+`uState` crossfades between neighbours, so a value easing from 0 to 2 passes through
+Liquid. To go between Solid and Gas directly, set the weights yourself: `uForm` holds
+Solid, Liquid and Gas in xyz (summing to 1) and takes over from `uState` while its w is 1.
+
+```ts
+uniforms.uForm.value.set(1 - t, 0, t, 1);         // Solid to Gas at t, no Liquid between
+```
+
 - **Solid** cracks into irregular mixed-size fragments that crumble to dust.
 - **Liquid** slumps, drips and settles into a puddle, rendered as one refracting
   surface by `FluidPass`. Set `shimmer` (0–1) to ripple a settled puddle.

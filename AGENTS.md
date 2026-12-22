@@ -11,7 +11,7 @@ This is the one instruction file for agents working here: Codex reads it directl
 
 - Projects link this checkout with `"cc-webgl": "file:../cc-webgl"` and import `dist/`, not `src/`. After merging or pulling `main`, run `npm run build` in the checkout the consumers link to, or they keep running the old code.
 - `import { BUILD } from 'cc-webgl'` gives the commit a consumer is running and whether that build had uncommitted changes. When a consumer behaves differently from production, compare `BUILD.commit` with `git rev-parse HEAD` here first.
-- Deployed consumers build from GitHub `main`. A local review matches production only when the linked checkout is at `main`.
+- Forma's deploy builds the cc-webgl commit pinned in Forma's `package.json` (`ccWebgl.ref`), not the tip of `main`, so a merge here reaches the live Forma site only once Forma bumps that pin. A deployed consumer that checks out cc-webgl without a pin builds from `main`. A local review matches production only when the linked checkout is at the commit that consumer deploys.
 - Point a consumer at a branch only while reviewing that branch: `ln -sfn <path> node_modules/cc-webgl`. Point it back with `ln -sfn ../../cc-webgl node_modules/cc-webgl` once the branch merges, and remove the branch's worktree.
 
 ## Rules
