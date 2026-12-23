@@ -16,8 +16,14 @@ type U<T> = { value: T };
 export interface MatterUniforms {
   [name: string]: U<unknown>;
   uTime: U<number>;
-  /** 0 Solid, 1 Liquid, 2 Gas; fractional values crossfade. */
+  /** 0 Solid, 1 Liquid, 2 Gas; fractional values crossfade between neighbours, so
+   * going from Solid to Gas this way passes through Liquid. */
   uState: U<number>;
+  /** Form weights in place of `uState`: x Solid, y Liquid, z Gas, summing to 1 (Liquid
+   * is taken as what Solid and Gas leave), used while w is 1. This lets Solid and Gas
+   * crossfade directly, with no Liquid between them. w 0, the default, leaves `uState`
+   * in charge. */
+  uForm: U<THREE.Vector4>;
   /** 0 held together, 1 fully apart. */
   uDisperse: U<number>;
   /** Rotation about Y applied to the form before any Form maths, in radians. */
@@ -66,7 +72,7 @@ function stillFlow(): THREE.DataTexture {
 export function createMatterUniforms(): MatterUniforms {
   return {
     uFlow: { value: stillFlow() }, uFlowGain: { value: 0 }, uFlowRate: { value: 0.11 },
-    uTime: { value: 0 }, uState: { value: 0 }, uDisperse: { value: 0 }, uSpin: { value: 0 }, uFloor: { value: -1.5 },
+    uTime: { value: 0 }, uState: { value: 0 }, uForm: { value: new THREE.Vector4(0, 0, 0, 0) }, uDisperse: { value: 0 }, uSpin: { value: 0 }, uFloor: { value: -1.5 },
     uSize: { value: 0.022 }, uScale: { value: 400 }, uPixelRatio: { value: 1 }, uAspect: { value: 1 },
     uPointer: { value: new THREE.Vector2(9, 9) }, uPush: { value: 0 }, uMode: { value: MatterCursor.push },
     uStrength: { value: 1 }, uReachK: { value: 1 / (0.22 * 0.22) },
@@ -85,7 +91,7 @@ export function createMatterUniforms(): MatterUniforms {
  * With DEPTH_PASS the same positions are emitted as spheres for the liquid surface. */
 export const MATTER_VERTEX = /* glsl */ `
 uniform float uTime,uDisperse,uState,uSpin,uFloor,uSize,uScale,uPixelRatio,uAspect,uPush,uStrength,uReachK;
-uniform int uMode; uniform vec2 uPointer; uniform vec3 uTrail[${WAKE_TRAIL_LENGTH}];
+uniform int uMode; uniform vec2 uPointer; uniform vec3 uTrail[${WAKE_TRAIL_LENGTH}]; uniform vec4 uForm;
 uniform sampler2D uFlow; uniform float uFlowGain,uFlowRate;
 attribute float aSeed; attribute vec3 aNormal; attribute vec3 aChunkC; attribute vec4 aChunkR;
 varying float vAlpha; varying float vSeed; varying float vDepth; varying float vBoost;
@@ -99,7 +105,8 @@ void main(){
   // Scatter and Wake break the form apart locally: the cursor's reach, measured on the
   // undisturbed form, adds to Disperse for the particles under it.
   vec4 c0=projectionMatrix*modelViewMatrix*vec4(p,1.); vec2 n0=c0.xy/c0.w;
-  float wS=clamp(1.-uState,0.,1.); float wG=clamp(uState-1.,0.,1.); float wL=1.-wS-wG;
+  float wS=clamp(1.-uState,0.,1.); float wG=clamp(uState-1.,0.,1.);
+  if(uForm.w>0.){wS=uForm.x;wG=uForm.z;} float wL=1.-wS-wG;
   // Liquid reacts to a tighter cursor (about 0.6x the radius) so a touch disturbs less of the body.
   float reachK=uReachK*mix(1.,2.8,wL);
   float local=0.;
@@ -217,7 +224,8 @@ void main(){ vec2 c=gl_PointCoord*2.-1.; float r2=dot(c,c); if(r2>1.)discard; gl
   return { uniforms: liquid, depth, thickness };
 }
 
-/** Form weights as the shader computes them, for consumers deciding what to show. */
+/** Form weights as the shader computes them from `uState`, for consumers deciding what
+ * to show. Consumers that set `uForm` already hold their weights. */
 export function matterFormWeights(state: number): { solid: number; liquid: number; gas: number } {
   const solid = Math.min(1, Math.max(0, 1 - state));
   const gas = Math.min(1, Math.max(0, state - 1));

@@ -120,6 +120,22 @@ describe('matterFormWeights', () => {
   });
 });
 
+describe('uForm', () => {
+  it('defaults to off, so uState alone still sets the Form', () => {
+    expect(createMatterUniforms().uForm.value.toArray()).toEqual([0, 0, 0, 0]);
+  });
+
+  it('takes over the Form weights in the vertex program when its w is set', () => {
+    expect(MATTER_VERTEX).toContain('uniform vec4 uForm;');
+    expect(MATTER_VERTEX).toMatch(/if\(uForm\.w>0\.\)\{wS=uForm\.x;wG=uForm\.z;\} float wL=1\.-wS-wG;/);
+  });
+
+  it('is shared with the liquid passes', () => {
+    const u = createMatterUniforms();
+    expect(createMatterLiquidMaterials(u).uniforms.uForm).toBe(u.uForm);
+  });
+});
+
 describe('matterQuality', () => {
   it('follows the QualityManager tier', () => {
     const qm = new QualityManager({ capabilityProbe: () => true });
