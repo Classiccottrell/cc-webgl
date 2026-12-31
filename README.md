@@ -67,6 +67,11 @@ const image = await shot; // a 2D canvas: toBlob, toDataURL or getImageData
   lower the quality tier partway through a capture.
 - `setManual(false)` restarts the live loop without a jump in `dt`. `captureFrame` works on the
   live loop too, and `scheduler.afterNextFrame(callback)` is the hook it is built on.
+- To pause at a particular image, call `scheduler.setManual(true)` from
+  `afterNextFrame`. Call `setManual(false)` to continue from that time.
+  `stop()` followed by `start()` begins a new timeline. A task can do
+  either during a draw. The scheduler leaves at most one live request
+  and waits for a hidden document to become visible.
 
 ## Matter (`cc-webgl/matter`)
 

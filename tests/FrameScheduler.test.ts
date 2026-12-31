@@ -4,19 +4,23 @@ import type { FrameState } from '../src/types.js';
 
 // Fake rAF: manually stepped via `flush()`, no real timers.
 function makeFakeRaf() {
-  let queue: FrameRequestCallback[] = [];
+  let nextId = 0;
+  const queue = new Map<number, FrameRequestCallback>();
   return {
-    requestAnimationFrame: (cb: FrameRequestCallback) => {
-      queue.push(cb);
-      return queue.length;
+    requestAnimationFrame(cb: FrameRequestCallback) {
+      queue.set(++nextId, cb);
+      return nextId;
     },
-    cancelAnimationFrame: (_id: number) => {
-      queue = [];
+    cancelAnimationFrame(id: number) {
+      queue.delete(id);
+    },
+    get pending() {
+      return queue.size;
     },
     flush(now: number) {
-      const toRun = queue;
-      queue = [];
-      for (const cb of toRun) cb(now);
+      for (const [id, cb] of [...queue]) {
+        if (queue.delete(id)) cb(now);
+      }
     },
   };
 }
@@ -86,6 +90,68 @@ describe('FrameScheduler', () => {
     now = 32;
     fake.flush(now);
     expect(frames).toEqual([1, 2]);
+  });
+
+  it('stops in an after-frame callback and resumes with one draw per browser frame', () => {
+    let now = 0;
+    const fake = makeFakeRaf();
+    const scheduler = new FrameScheduler({ ...fake, now: () => now });
+    const frames: number[] = [];
+    scheduler.addTask(({ frame }) => frames.push(frame));
+    scheduler.afterNextFrame(() => scheduler.stop());
+    scheduler.start();
+    fake.flush(now += 16);
+    expect(fake.pending).toBe(0);
+    scheduler.start();
+    fake.flush(now += 16);
+    fake.flush(now += 16);
+    expect(frames).toEqual([1, 1, 2]); // an explicit restart resets the clock
+    expect(fake.pending).toBe(1);
+    scheduler.stop();
+    expect(fake.pending).toBe(0);
+  });
+
+  it('keeps one loop when a task restarts it or finishes a manual capture', () => {
+    const fake = makeFakeRaf();
+    const scheduler = new FrameScheduler({ ...fake, now: () => 0 });
+    const task = vi.fn();
+    scheduler.addTask(task);
+    task.mockImplementationOnce(() => {
+      scheduler.stop();
+      scheduler.start();
+    });
+    scheduler.start();
+    fake.flush(16);
+    expect(fake.pending).toBe(1);
+    scheduler.afterNextFrame(() => {
+      scheduler.setManual(true);
+      scheduler.setManual(false);
+    });
+    fake.flush(32);
+    expect(fake.pending).toBe(1);
+    fake.flush(48);
+    expect(task).toHaveBeenCalledTimes(3);
+    scheduler.stop();
+    expect(fake.pending).toBe(0);
+  });
+
+  it('waits when started hidden and cancels a frame hidden by a task', () => {
+    const fake = makeFakeRaf();
+    const scheduler = new FrameScheduler({ ...fake, now: () => 0 });
+    let hidden = true;
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden });
+    scheduler.start();
+    expect(fake.pending).toBe(0);
+    hidden = false;
+    document.dispatchEvent(new Event('visibilitychange'));
+    expect(fake.pending).toBe(1);
+    scheduler.afterNextFrame(() => {
+      hidden = true;
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    fake.flush(16);
+    expect(fake.pending).toBe(0);
+    scheduler.stop();
   });
 
   it('pauses ticking while document.hidden is true', () => {
