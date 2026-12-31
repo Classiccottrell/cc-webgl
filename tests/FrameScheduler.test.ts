@@ -226,6 +226,40 @@ describe('FrameScheduler', () => {
     scheduler.stop();
   });
 
+  it('redraws edits at the paused time and resumes from that same time', () => {
+    let now = 1000;
+    const fake = makeFakeRaf();
+    const scheduler = new FrameScheduler({ ...fake, now: () => now });
+    const seen: FrameState[] = [];
+    scheduler.addTask(frame => seen.push(frame));
+    scheduler.start();
+    now += 32;
+    fake.flush(now);
+    scheduler.setManual(true);
+    expect(scheduler.isRunning).toBe(true);
+    expect(scheduler.isManual).toBe(true);
+
+    // An edit and a later texture arrival each need an image at the
+    // same instant. The time between them belongs to the viewer.
+    scheduler.step(0);
+    now += 12_000;
+    scheduler.step(0);
+    expect(seen.map(f => [f.frame, f.dt, f.elapsed, f.now])).toEqual([
+      [1, 0.032, 0.032, 1032],
+      [2, 0, 0.032, 1032],
+      [3, 0, 0.032, 1032],
+    ]);
+    expect(fake.pending).toBe(0);
+
+    scheduler.setManual(false);
+    now += 16;
+    fake.flush(now);
+    expect(seen).toHaveLength(4);
+    expect(seen[3]!.elapsed).toBeCloseTo(0.048, 6);
+    expect(fake.pending).toBe(1);
+    scheduler.stop();
+  });
+
   it('step() refuses live mode and a bad dt', () => {
     const scheduler = new FrameScheduler({
       requestAnimationFrame: () => 1,

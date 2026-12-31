@@ -57,9 +57,13 @@ scheduler.step(1 / 30); // one frame of exactly 1/30 s, with no clamp and no spe
 const image = await shot; // a 2D canvas: toBlob, toDataURL or getImageData
 ```
 
-- `step(dt)` runs every frame task once and advances `elapsed`, `frame` and `now` by `dt`, so a
-  scene that animates from its `FrameState` repeats exactly, run after run. A scene that reads
-  `performance.now()` or `Date.now()` itself does not. `step(0)` redraws the current frame.
+- `step(dt)` runs each task once. It increments the frame number by one,
+  adds `dt` seconds to `elapsed` and adds `dt * 1000` milliseconds to `now`.
+  Drive the scene from `FrameState` so the same sequence of steps repeats exactly.
+- For an editor, keep the scheduler started and use `setManual(true)` on Pause.
+  Call `step(0)` after an edit or when a texture arrives. Each draw uses the held
+  time. Check `isManual` to decide whether to step. A started scheduler still
+  reports `isRunning` while it waits for you. Resume with `setManual(false)`.
 - `captureFrame` copies the canvas after every task of the next frame, in the same task as its
   draws. A WebGL canvas without `preserveDrawingBuffer` reads back empty once the browser has
   presented it, so a copy taken later, from a timer or an event handler, is transparent.
