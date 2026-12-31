@@ -100,7 +100,11 @@ uniforms.uForm.value.set(1 - t, 0, t, 1);         // Solid to Gas at t, no Liqui
 
 - **Solid** cracks into irregular mixed-size fragments that crumble to dust.
 - **Liquid** slumps, drips and settles into a puddle, rendered as one refracting
-  surface by `FluidPass`. Set `shimmer` (0–1) to ripple a settled puddle.
+  surface by `FluidPass`. The particle coverage rounds the rim and the optical
+  depth decreases as `uDisperse` spreads the pool. Set `shimmer` (0–1) and
+  update `fluid.time` in seconds to ripple the upper surface. The waves stay
+  on the world XZ plane as the camera moves. A reflection cube with mipmaps
+  keeps highlights continuous near the rim.
 - **Gas** diffuses into fine wisps.
 - Cursor (`uMode`): `MatterCursor.push | attract | vortex | scatter | wake | off`, with
   `uPointer`, `uPush`, `uStrength`, `uReachK`; Wake reads `uTrail` (16 marks, newest first).

@@ -148,6 +148,42 @@ describe('matterQuality', () => {
 });
 
 describe('FluidPass', () => {
+  it('keeps the ripple origin in the pool when a parented camera moves', () => {
+    const camera = new THREE.PerspectiveCamera();
+    const rig = new THREE.Group();
+    rig.add(camera);
+    const particle = createMatterUniforms();
+    const pass = new FluidPass(camera, particle);
+    const u = (pass as unknown as { compositeMaterial: THREE.ShaderMaterial }).compositeMaterial.uniforms;
+    const renderer = {
+      getClearColor: () => new THREE.Color(), getClearAlpha: () => 1,
+      setClearColor: vi.fn(), setRenderTarget: vi.fn(), clear: vi.fn(), render: vi.fn(),
+    } as unknown as THREE.WebGLRenderer;
+    const read = new THREE.WebGLRenderTarget(12, 8);
+    const write = read.clone();
+    pass.setSize(12, 8);
+    const sample = new THREE.Vector3(0.4, -0.9, 0.15);
+    const check = (amount: number) => {
+      rig.updateMatrixWorld(true);
+      particle.uDisperse.value = amount;
+      pass.render(renderer, write, read);
+      const p = sample.clone().applyMatrix4(camera.matrixWorldInverse);
+      p.applyMatrix3(u.uViewToWorld!.value).add(u.uOrigin!.value);
+      expect(p.distanceTo(sample)).toBeLessThan(1e-6);
+      // The same pour drives particle placement and the maximum optical depth.
+      expect(u.uDisperse!.value).toBe(amount);
+    };
+    camera.position.set(0, 1, 4);
+    check(0.2);
+    rig.rotation.set(-0.2, 0.85, 0);
+    rig.position.x = 0.45;
+    camera.position.z = 5;
+    check(0.85);
+    pass.dispose();
+    read.dispose();
+    write.dispose();
+  });
+
   it('sizes its targets from resolution and keeps depth scale in step with the camera', () => {
     const camera = new THREE.PerspectiveCamera(35, 2, 0.1, 100);
     const pass = new FluidPass(camera, createMatterUniforms());
