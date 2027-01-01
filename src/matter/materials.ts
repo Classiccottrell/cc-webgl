@@ -69,8 +69,21 @@ function stillFlow(): THREE.DataTexture {
   return stillWater;
 }
 
-export function createMatterUniforms(): MatterUniforms {
+/** The weight is optional for callers with older, hand-built uniform maps.
+ * The factory and both liquid passes always supply it. */
+interface StrandUniforms {
+  /** Liquid on narrow strands. 0 falls together, 1 settles from the bottom up. */
+  uStrandWeight: U<number>;
+}
+
+function withStrand(uniforms: MatterUniforms): MatterUniforms & StrandUniforms {
+  if ('uStrandWeight' in uniforms) return uniforms as MatterUniforms & StrandUniforms;
+  return { ...uniforms, uStrandWeight: { value: 0 } };
+}
+
+export function createMatterUniforms(): MatterUniforms & StrandUniforms {
   return {
+    uStrandWeight: { value: 0 },
     uFlow: { value: stillFlow() }, uFlowGain: { value: 0 }, uFlowRate: { value: 0.11 },
     uTime: { value: 0 }, uState: { value: 0 }, uForm: { value: new THREE.Vector4(0, 0, 0, 0) }, uDisperse: { value: 0 }, uSpin: { value: 0 }, uFloor: { value: -1.5 },
     uSize: { value: 0.022 }, uScale: { value: 400 }, uPixelRatio: { value: 1 }, uAspect: { value: 1 },
@@ -90,7 +103,7 @@ export function createMatterUniforms(): MatterUniforms {
  * - Gas: diffuses outward, curls into fine wisps, rises and thins.
  * With DEPTH_PASS the same positions are emitted as spheres for the liquid surface. */
 export const MATTER_VERTEX = /* glsl */ `
-uniform float uTime,uDisperse,uState,uSpin,uFloor,uSize,uScale,uPixelRatio,uAspect,uPush,uStrength,uReachK;
+uniform float uTime,uDisperse,uStrandWeight,uState,uSpin,uFloor,uSize,uScale,uPixelRatio,uAspect,uPush,uStrength,uReachK;
 uniform int uMode; uniform vec2 uPointer; uniform vec3 uTrail[${WAKE_TRAIL_LENGTH}]; uniform vec4 uForm;
 uniform sampler2D uFlow; uniform float uFlowGain,uFlowRate;
 attribute float aSeed; attribute vec3 aNormal; attribute vec3 aChunkC; attribute vec4 aChunkR;
@@ -126,10 +139,15 @@ void main(){
   sp=mix(sp,dust,er);
   // liquid
   float drop=step(.94,aSeed);
-  vec3 lp=rotY(liquidAt(position,e,t,uFloor),uSpin);
-  float dropOn=drop*(1.-smoothstep(.6,1.,e));
-  lp+=n*dropOn*e*(.06+aSeed*.18);
-  lp.y-=dropOn*e*fract(t*.22+aSeed*7.)*1.3; lp.y=max(lp.y,uFloor);
+  // Melt a thin strand from the bottom up. In the unit sphere the lowest
+  // point follows 2e-e*e and the highest follows e*e. Both travel forward
+  // from 0 to 1. Let the lower turns pool before drops bridge the top.
+  float strand=clamp(uStrandWeight,0.,1.);
+  float m=e-strand*clamp(p.y,-1.,1.)*e*(1.-e);
+  vec3 lp=rotY(liquidAt(position,m,t,uFloor),uSpin);
+  float dropOn=drop*(1.-smoothstep(.6,1.,m))*mix(1.,smoothstep(.47,.74,m),strand);
+  lp+=n*dropOn*m*(.06+aSeed*.18);
+  lp.y-=dropOn*m*fract(t*.22+aSeed*7.)*1.3; lp.y=max(lp.y,uFloor);
   // gas
   vec3 gp=p+normalize(p+1e-4)*e*(.3+aSeed*1.)+field(p*.7+aSeed,t*.12)*e*.85;
   gp+=field(p*2.4+aSeed*3.,t*.35)*e*.32;
@@ -175,7 +193,7 @@ void main(){
  * rises (the prototype used sqrt(25000 / count)). */
 export function createMatterMaterial(uniforms: MatterUniforms): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
-    uniforms, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+    uniforms: withStrand(uniforms), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
     vertexShader: MATTER_VERTEX,
     fragmentShader: /* glsl */ `
 uniform vec3 uColA,uColB,uColC; uniform float uOpacity;
@@ -190,7 +208,7 @@ void main(){
   });
 }
 
-export interface MatterLiquidUniforms extends MatterUniforms {
+export interface MatterLiquidUniforms extends MatterUniforms, StrandUniforms {
   /** Sphere radius per particle, world units. */
   uRadius: U<number>;
   /** Target pixels per world unit at distance 1 (set by FluidPass.setSize). */
@@ -202,7 +220,7 @@ export interface MatterLiquidUniforms extends MatterUniforms {
 export function createMatterLiquidMaterials(uniforms: MatterUniforms): {
   uniforms: MatterLiquidUniforms; depth: THREE.ShaderMaterial; thickness: THREE.ShaderMaterial;
 } {
-  const liquid: MatterLiquidUniforms = { ...uniforms, uRadius: { value: 0.062 }, uDepthScale: { value: 300 }, uProj: { value: new THREE.Matrix4() } };
+  const liquid: MatterLiquidUniforms = { ...withStrand(uniforms), uRadius: { value: 0.062 }, uDepthScale: { value: 300 }, uProj: { value: new THREE.Matrix4() } };
   // Spheres written as linear view depth (R) and coverage (G), with true sphere depth.
   const depth = new THREE.ShaderMaterial({
     uniforms: liquid, defines: { DEPTH_PASS: '' }, vertexShader: MATTER_VERTEX,

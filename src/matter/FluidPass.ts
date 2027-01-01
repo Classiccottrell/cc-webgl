@@ -18,7 +18,7 @@ export interface FluidPassOptions {
  * Particles are drawn as spheres into a float depth target; an edge-aware blur merges
  * neighbouring spheres into one surface; a composite shades that surface as clear
  * liquid: it refracts the scene behind it, reflects at grazing angles, catches
- * highlights (faded at the silhouette, where depth-edge normals are unreliable) and
+ * highlights along a rounded rim traced from particle coverage and
  * absorbs light by thickness, so a pool reads dense while drops and thin edges stay
  * clear. The particle positions come from the same uniforms as the sprites, so the
  * liquid crossfades with Solid and Gas through `mix`.
@@ -113,11 +113,12 @@ void main(){
         // The world the liquid reflects (a cube map of the scene's environment). Without
         // it the surface reflects the two-colour gradient above.
         tEnv: { value: null }, uEnv: { value: 0 }, uEnvLod: { value: 0 }, uEnvGain: { value: 1 }, uEnvRot: { value: 0 },
-        uViewToWorld: { value: new THREE.Matrix3() },
+        uViewToWorld: { value: new THREE.Matrix3() }, uOrigin: { value: new THREE.Vector3() },
+        uDisperse: uniforms.uDisperse,
         uMetal: { value: 0 }, uOpaque: { value: 0 }, uRough: { value: 0.15 },
       },
       vertexShader: QUAD_VS,
-      fragmentShader: /* glsl */ `uniform sampler2D tDiffuse,tFluid,tThick; uniform samplerCube tEnv; uniform vec2 uTexel; uniform vec4 uUnproj; uniform float uMix,uTime,uShimmer,uEnv,uEnvLod,uEnvGain,uEnvRot,uMetal,uOpaque,uRough; uniform vec3 uTint,uSkyLo,uSkyHi; uniform mat3 uViewToWorld; varying vec2 vUv;
+      fragmentShader: /* glsl */ `uniform sampler2D tDiffuse,tFluid,tThick; uniform samplerCube tEnv; uniform vec2 uTexel; uniform vec4 uUnproj; uniform float uMix,uTime,uShimmer,uEnv,uEnvLod,uEnvGain,uEnvRot,uMetal,uOpaque,uRough; uniform vec3 uTint,uSkyLo,uSkyHi,uOrigin; uniform float uDisperse; uniform mat3 uViewToWorld; varying vec2 vUv;
 // The environment in a view-space direction, blurred by roughness (the cube's mips).
 vec3 envAt(vec3 dirView,float lod){
   vec3 d=uViewToWorld*dirView; float c=cos(uEnvRot),s=sin(uEnvRot);
@@ -127,34 +128,55 @@ vec3 envAt(vec3 dirView,float lod){
 // View position from the camera's real projection, so an off-centre or zoomed lens
 // (see viewUnprojection) reconstructs straight.
 vec3 vpos(vec2 uv,float d){ return vec3((uv*2.-1.+uUnproj.zw)*uUnproj.xy,-1.)*d; }
-vec3 edge(vec2 uv,vec3 P,vec2 o){
-  float a=texture2D(tFluid,uv+o).r, b=texture2D(tFluid,uv-o).r;
-  vec3 f=a>0.?vpos(uv+o,a)-P:vec3(0.), r=b>0.?P-vpos(uv-o,b):vec3(0.);
-  if(a<=0.) return r; if(b<=0.) return f; return abs(r.z)<abs(f.z)?r:f;
+// Combine both sides of the tangent. Trust the nearer depth on a step,
+// and keep the outward coverage gradient from the same four taps.
+vec3 edge(vec2 uv,vec3 P,vec2 o,out float slope) {
+  vec2 a=texture2D(tFluid,uv+o).rg,b=texture2D(tFluid,uv-o).rg;
+  slope=b.g-a.g;
+  vec3 f=vpos(uv+o,a.r)-P,r=P-vpos(uv-o,b.r);
+  if(a.r<=0.) return b.r>0.?r:vec3(0.);
+  if(b.r<=0.) return f;
+  return f/(1.+115.*f.z*f.z)+r/(1.+115.*r.z*r.z);
 }
 void main(){
   vec4 scene=texture2D(tDiffuse,vUv); vec4 fl=texture2D(tFluid,vUv);
-  float cov=smoothstep(.34,.76,fl.g)*uMix;
+  float cov=smoothstep(.478,.59,fl.g)*uMix;
   if(fl.r<=0.||cov<=0.){ gl_FragColor=scene; return; }
   vec3 P=vpos(vUv,fl.r);
   // A lone droplet pixel has no neighbours to take a slope from: face it at the camera
   // rather than normalising a zero vector (NaN, which a glow pass would spread).
-  vec3 cr=cross(edge(vUv,P,vec2(uTexel.x,0.)),edge(vUv,P,vec2(0.,uTexel.y)));
+  vec2 delta=2.*uTexel; float gx,gy;
+  vec3 cr=cross(edge(vUv,P,vec2(delta.x,0.),gx),edge(vUv,P,vec2(0.,delta.y),gy));
   vec3 N=dot(cr,cr)>1e-12?normalize(cr):vec3(0.,0.,1.);
   if(N.z<0.) N=-N;
-  // A settled puddle shimmers: slow crossing ripples tilt the normals of up-facing liquid.
+  // Unreliable depth along the rim can produce a fringe of black and
+  // white pixels. Round the lip towards the coverage contour. Keep the
+  // depth normal on broad surfaces and when there is no clear contour.
+  vec2 g=vec2(gx,gy);
+  vec3 lip=normalize(vec3(g,.21*length(g)+.0001));
+  float blend=1.-smoothstep(.48,.804,fl.g);
+  N=normalize(mix(N,lip,blend*smoothstep(.003,.041,length(g))));
+  // Disturb the upper surface in the plane of the pool. Orbit, zoom and
+  // off-centre projection must not slide the waves across the liquid.
   if(uShimmer>0.){
-    float up=smoothstep(.3,.8,N.y);
-    vec2 w=vec2(sin(vUv.x*95.+uTime*1.6+sin(vUv.y*55.+uTime*.9)*1.6),sin(vUv.y*120.-uTime*1.3+sin(vUv.x*65.-uTime*.7)*1.4));
-    N=normalize(N+vec3(w.x,0.,w.y)*.08*uShimmer*up);
+    vec2 p=(uViewToWorld*P+uOrigin).xz;
+    vec2 d=p+vec2(.17,-.2);
+    float r=length(d);
+    vec2 wave=sin(15.*r-uTime*4.4)*d/(r+.12);
+    wave+=.52*sin(dot(p,vec2(-14.,12.))+uTime*2.2)*vec2(-.76,.65);
+    wave+=.28*sin(dot(p,vec2(20.,16.))+uTime*3.1)*vec2(.78,.62);
+    float up=smoothstep(.32,.80,(uViewToWorld*N).y);
+    N=normalize(N+vec3(wave.x,0.,wave.y)*uViewToWorld*(.141*uShimmer*up));
   }
-  vec3 V=normalize(-P); float ndv=max(dot(N,V),0.);
+  vec3 V=normalize(-P); float ndv=clamp(dot(N,V),0.,1.);
   // Overlapping splats accumulate optical mass, which can be many times the
-  // real path length in the pooled center. Bound absorption in world units.
+  // real path length in the pooled center. Lower the bound as the body
+  // flattens so objects remain visible through the middle of the pool.
   float mass=texture2D(tThick,vUv).r;
-  float th=1.55*(1.-exp(-mass*.75));
+  float th=mix(1.55,.61,smoothstep(.32,.92,uDisperse))*(1.-exp(-mass*.75));
   vec3 ray=refract(-V,N,1./1.333);
-  float depth=.10+1.45*th;
+  // Shorten the optical path where the surface thins into the meniscus.
+  float depth=.10+1.45*th*smoothstep(.37,.83,fl.g);
   vec2 shift=(ray.xy/max(.28,-ray.z)+V.xy/max(.28,V.z))*depth;
   vec2 refracted=clamp(vUv+shift/(2.*uUnproj.xy*fl.r),0.,1.);
   vec4 transmitted=texture2D(tDiffuse,refracted);
@@ -165,26 +187,25 @@ void main(){
   if(uEnv>0.){
     // Physically-shaped: Fresnel from the material's base reflectance, reflections from the
     // real environment, a body that is either clear, painted or absent (metal).
-    // Normals at the silhouette come from depth edges and are unreliable; shade those
-    // pixels with a camera-facing normal instead, so a metal rim reflects rather than goes black.
-    vec3 Ns=normalize(mix(N,vec3(0.,0.,1.),.12*(1.-inner)));
-    float ndvs=max(dot(Ns,V),0.);
-    float lodRough=uRough*uEnvLod;
-    vec3 R=reflect(-V,Ns);
+    // A pixel covers a wider arc of the reflection at grazing angles.
+    // Select a coarser mip there to keep highlights continuous on turns.
+    float filterWidth=max(.53*(1.-inner),.38*(1.-smoothstep(.16,.66,ndv)));
+    float lodRough=max(uRough,filterWidth)*uEnvLod;
+    vec3 R=reflect(-V,N);
     vec3 refl=envAt(R,lodRough);
-    vec3 irradiance=envAt(Ns,uEnvLod);
+    vec3 irradiance=envAt(N,uEnvLod);
     vec3 F0=mix(vec3(.04),uTint,uMetal);
-    vec3 F=F0+(1.-F0)*pow(1.-ndvs,5.);
+    vec3 F=F0+(1.-F0)*pow(1.-ndv,5.);
     // Clear liquid: what is behind it, tinted by how much liquid it passes through. Only a
     // coloured liquid scatters light of its own; clear water stays clear.
     float sat=max(max(uTint.r,uTint.g),uTint.b)-min(min(uTint.r,uTint.g),uTint.b);
     vec3 clear=behind*exp(-(vec3(1.)-uTint)*th*2.6)+uTint*(1.-exp(-th*1.4))*.36*(.04+.69*sat);
     // Painted liquid: the tint lit by the environment and the key light.
-    vec3 paint=uTint*(irradiance*.9+.28*max(dot(Ns,L1),0.)+.06);
+    vec3 paint=uTint*(irradiance*.9+.28*max(dot(N,L1),0.)+.06);
     vec3 body=mix(clear,paint,uOpaque)*(1.-uMetal);
     float shine=mix(120.,10.,uRough);
     float spec=(pow(max(dot(N,normalize(L1+V)),0.),shine)*1.6+pow(max(dot(N,normalize(L2+V)),0.),shine*.35)*.3)*inner*(1.-uRough*.6);
-    col=body*(1.-F)+refl*F+spec*(.28+.72*max(uOpaque,uMetal))+uTint*pow(1.-ndvs,3.)*.12*(1.-uMetal);
+    col=body*(1.-F)+refl*F+spec*(.28+.72*max(uOpaque,uMetal))+uTint*pow(1.-ndv,3.)*.12*(1.-uMetal);
   } else {
     float fres=.03+.97*pow(1.-ndv,5.);
     vec3 absorb=exp(-(vec3(1.)-uTint)*th*2.6);
@@ -301,6 +322,7 @@ void main(){
     renderer.setClearColor(this.clearColor, clearAlpha);
     const u = this.compositeMaterial.uniforms;
     (u.uViewToWorld!.value as THREE.Matrix3).setFromMatrix4(this.camera.matrixWorld);
+    (u.uOrigin!.value as THREE.Vector3).setFromMatrixPosition(this.camera.matrixWorld);
     u.tDiffuse!.value = readBuffer.texture; u.tFluid!.value = src.texture; u.tThick!.value = this.thickRT.texture;
     this.quad.material = this.compositeMaterial;
     renderer.setRenderTarget(this.renderToScreen ? null : writeBuffer);
