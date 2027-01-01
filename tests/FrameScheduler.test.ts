@@ -293,22 +293,34 @@ describe('FrameScheduler', () => {
     scheduler.stop();
   });
 
-  it('neither start() nor a visibility change restarts the loop in manual mode', () => {
+  it('keeps the first still at zero while the consumer chooses whether to play', () => {
+    let now = 100;
     const fake = makeFakeRaf();
-    let requests = 0;
-    const scheduler = new FrameScheduler({
-      requestAnimationFrame: (cb) => {
-        requests += 1;
-        return fake.requestAnimationFrame(cb);
-      },
-      cancelAnimationFrame: fake.cancelAnimationFrame,
-      now: () => 0,
-    });
+    const request = vi.fn(fake.requestAnimationFrame);
+    const scheduler = new FrameScheduler({ ...fake, requestAnimationFrame: request, now: () => now });
+    const seen: FrameState[] = [];
+    scheduler.addTask(frame => seen.push(frame));
     scheduler.setManual(true);
     scheduler.start();
+    expect(fake.pending).toBe(0);
+
+    // A visibility change and an animation frame can both land before
+    // the UI has read the motion preference and set up the initial pose.
     Object.defineProperty(document, 'hidden', { configurable: true, get: () => false });
     document.dispatchEvent(new Event('visibilitychange'));
-    expect(requests).toBe(0);
+    expect(fake.pending).toBe(0);
+    expect(request).not.toHaveBeenCalled();
+    now += 500;
+    fake.flush(now);
+    expect(seen).toHaveLength(0);
+    scheduler.step(0);
+    expect(seen).toMatchObject([{ frame: 1, elapsed: 0, dt: 0, now: 100 }]);
+
+    scheduler.setManual(false);
+    now += 16;
+    fake.flush(now);
+    expect(seen[1]).toMatchObject({ frame: 2, elapsed: 0.016, dt: 0.016 });
+    expect(fake.pending).toBe(1);
     scheduler.stop();
   });
 

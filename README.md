@@ -60,6 +60,11 @@ const image = await shot; // a 2D canvas: toBlob, toDataURL or getImageData
 - `step(dt)` runs each task once. It increments the frame number by one,
   adds `dt` seconds to `elapsed` and adds `dt * 1000` milliseconds to `now`.
   Drive the scene from `FrameState` so the same sequence of steps repeats exactly.
+- If you create a scheduler directly, call `setManual(true)` **before**
+  `start()` while the UI chooses between playback and reduced motion.
+  Call `step(0)` for a still at the authored pose or `setManual(false)`
+  to play. A live tick before that choice can put a new still partway
+  through a loop even though its controls show the saved position.
 - For an editor, keep the scheduler started and use `setManual(true)` on Pause.
   Call `step(0)` after an edit or when a texture arrives. Each draw uses the held
   time. Check `isManual` to decide whether to step. A started scheduler still
