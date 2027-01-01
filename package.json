@@ -1,6 +1,7 @@
 {
   "name": "cc-webgl",
   "version": "0.1.0",
+  "license": "SEE LICENSE IN LICENSE",
   "type": "module",
   "sideEffects": false,
   "exports": {

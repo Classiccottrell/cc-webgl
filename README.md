@@ -11,6 +11,8 @@ Status: implemented (Phase 0 + Phase 1 Cube Stress Test verification). See `BRIE
 and `.architect-blueprint.md` for the full spec (file list, interfaces, build tooling,
 Mascot3D.tsx port map).
 
+**You can read this code. To use it, ask me first and credit it.** See [License](#license).
+
 ## Consumption Model
 
 No root workspace manifest exists at `Directory_CC` — `Projects/` is a folder of
@@ -226,3 +228,12 @@ Full source layout is specified in `.architect-blueprint.md` §1.
 - `example/` is a task-directed addition (Cube Stress Test PoC), not in blueprint §1's
   file list; kept out of `src/`, the `exports` map, and the root `tsconfig.json`
   program (own `example/tsconfig.json`).
+
+## License
+
+cc-webgl is not open source. The code is public so you can read it. To use any part of it:
+
+1. **Ask first.** [Open an issue](https://github.com/Classiccottrell/cc-webgl/issues) with who you are, what you want to use and where it will appear. Wait for a yes.
+2. **Credit it.** Put "Uses cc-webgl by Matt Cottrell" and a link to this repo where people can see it.
+
+The full terms are in [LICENSE](LICENSE). `three` and the other dependencies keep their own licenses. So does the simplex noise in `src/matter/glsl.ts`, which is Ashima Arts' code under MIT.
