@@ -57,9 +57,18 @@ scheduler.step(1 / 30); // one frame of exactly 1/30 s, with no clamp and no spe
 const image = await shot; // a 2D canvas: toBlob, toDataURL or getImageData
 ```
 
-- `step(dt)` runs every frame task once and advances `elapsed`, `frame` and `now` by `dt`, so a
-  scene that animates from its `FrameState` repeats exactly, run after run. A scene that reads
-  `performance.now()` or `Date.now()` itself does not. `step(0)` redraws the current frame.
+- `step(dt)` runs each task once. It increments the frame number by one,
+  adds `dt` seconds to `elapsed` and adds `dt * 1000` milliseconds to `now`.
+  Drive the scene from `FrameState` so the same sequence of steps repeats exactly.
+- If you create a scheduler directly, call `setManual(true)` **before**
+  `start()` while the UI chooses between playback and reduced motion.
+  Call `step(0)` for a still at the authored pose or `setManual(false)`
+  to play. A live tick before that choice can put a new still partway
+  through a loop even though its controls show the saved position.
+- For an editor, keep the scheduler started and use `setManual(true)` on Pause.
+  Call `step(0)` after an edit or when a texture arrives. Each draw uses the held
+  time. Check `isManual` to decide whether to step. A started scheduler still
+  reports `isRunning` while it waits for you. Resume with `setManual(false)`.
 - `captureFrame` copies the canvas after every task of the next frame, in the same task as its
   draws. A WebGL canvas without `preserveDrawingBuffer` reads back empty once the browser has
   presented it, so a copy taken later, from a timer or an event handler, is transparent.
@@ -67,6 +76,11 @@ const image = await shot; // a 2D canvas: toBlob, toDataURL or getImageData
   lower the quality tier partway through a capture.
 - `setManual(false)` restarts the live loop without a jump in `dt`. `captureFrame` works on the
   live loop too, and `scheduler.afterNextFrame(callback)` is the hook it is built on.
+- To pause at a particular image, call `scheduler.setManual(true)` from
+  `afterNextFrame`. Call `setManual(false)` to continue from that time.
+  `stop()` followed by `start()` begins a new timeline. A task can do
+  either during a draw. The scheduler leaves at most one live request
+  and waits for a hidden document to become visible.
 
 ## Matter (`cc-webgl/matter`)
 

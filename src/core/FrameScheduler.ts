@@ -70,15 +70,12 @@ export class FrameScheduler {
     if (typeof document !== 'undefined') {
       document.addEventListener('visibilitychange', this.visibilityHandler);
     }
-    if (!this.manual) this.rafId = this.raf(this.tick);
+    this.scheduleFrame();
   }
 
   stop(): void {
     this._isRunning = false;
-    if (this.rafId !== null) {
-      this.caf(this.rafId);
-      this.rafId = null;
-    }
+    this.cancelFrame();
     if (typeof document !== 'undefined') {
       document.removeEventListener('visibilitychange', this.visibilityHandler);
     }
@@ -94,15 +91,8 @@ export class FrameScheduler {
   setManual(manual: boolean): void {
     if (manual === this.manual) return;
     this.manual = manual;
-    if (manual) {
-      if (this.rafId !== null) {
-        this.caf(this.rafId);
-        this.rafId = null;
-      }
-    } else if (this._isRunning && this.rafId === null && !(typeof document !== 'undefined' && document.hidden)) {
-      this.lastTime = this.now();
-      this.rafId = this.raf(this.tick);
-    }
+    if (manual) this.cancelFrame();
+    else this.scheduleFrame(true);
   }
 
   /** In manual mode, runs one frame now with exactly `dt` seconds: no clamp and no speed.
@@ -117,14 +107,30 @@ export class FrameScheduler {
     return this.runFrame(dt, this.lastTime);
   }
 
+  private scheduleFrame(resetClock = false): void {
+    if (!this._isRunning || this.manual || this.rafId !== null) return;
+    if (typeof document !== 'undefined' && document.hidden) return;
+    if (resetClock) this.lastTime = this.now();
+    this.rafId = this.raf(this.tick);
+  }
+
+  private cancelFrame(): void {
+    if (this.rafId === null) return;
+    this.caf(this.rafId);
+    this.rafId = null;
+  }
+
   private tick = (): void => {
+    // The browser consumed this request. A task or capture can schedule a new
+    // one during runFrame, so only request another if the slot is still free.
+    this.rafId = null;
     if (!this._isRunning || this.manual) return;
     const now = this.now();
     const rawDt = (now - this.lastTime) / 1000;
     const dt = Math.min(Math.max(rawDt, 0), DT_CLAMP_SECONDS) * this.speed;
     this.lastTime = now;
     this.runFrame(dt, now);
-    if (!this.manual) this.rafId = this.raf(this.tick);
+    this.scheduleFrame();
   };
 
   private runFrame(dt: number, now: number): FrameState {
@@ -144,15 +150,7 @@ export class FrameScheduler {
 
   private handleVisibilityChange(): void {
     if (typeof document === 'undefined') return;
-    if (document.hidden) {
-      if (this.rafId !== null) {
-        this.caf(this.rafId);
-        this.rafId = null;
-      }
-    } else if (this._isRunning && this.rafId === null && !this.manual) {
-      // Reset lastTime instead of zeroing dt, to avoid a giant dt spike on resume.
-      this.lastTime = this.now();
-      this.rafId = this.raf(this.tick);
-    }
+    if (document.hidden) this.cancelFrame();
+    else this.scheduleFrame(true);
   }
 }

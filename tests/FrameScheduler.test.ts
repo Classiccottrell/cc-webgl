@@ -4,19 +4,23 @@ import type { FrameState } from '../src/types.js';
 
 // Fake rAF: manually stepped via `flush()`, no real timers.
 function makeFakeRaf() {
-  let queue: FrameRequestCallback[] = [];
+  let nextId = 0;
+  const queue = new Map<number, FrameRequestCallback>();
   return {
-    requestAnimationFrame: (cb: FrameRequestCallback) => {
-      queue.push(cb);
-      return queue.length;
+    requestAnimationFrame(cb: FrameRequestCallback) {
+      queue.set(++nextId, cb);
+      return nextId;
     },
-    cancelAnimationFrame: (_id: number) => {
-      queue = [];
+    cancelAnimationFrame(id: number) {
+      queue.delete(id);
+    },
+    get pending() {
+      return queue.size;
     },
     flush(now: number) {
-      const toRun = queue;
-      queue = [];
-      for (const cb of toRun) cb(now);
+      for (const [id, cb] of [...queue]) {
+        if (queue.delete(id)) cb(now);
+      }
     },
   };
 }
@@ -86,6 +90,68 @@ describe('FrameScheduler', () => {
     now = 32;
     fake.flush(now);
     expect(frames).toEqual([1, 2]);
+  });
+
+  it('stops in an after-frame callback and resumes with one draw per browser frame', () => {
+    let now = 0;
+    const fake = makeFakeRaf();
+    const scheduler = new FrameScheduler({ ...fake, now: () => now });
+    const frames: number[] = [];
+    scheduler.addTask(({ frame }) => frames.push(frame));
+    scheduler.afterNextFrame(() => scheduler.stop());
+    scheduler.start();
+    fake.flush(now += 16);
+    expect(fake.pending).toBe(0);
+    scheduler.start();
+    fake.flush(now += 16);
+    fake.flush(now += 16);
+    expect(frames).toEqual([1, 1, 2]); // an explicit restart resets the clock
+    expect(fake.pending).toBe(1);
+    scheduler.stop();
+    expect(fake.pending).toBe(0);
+  });
+
+  it('keeps one loop when a task restarts it or finishes a manual capture', () => {
+    const fake = makeFakeRaf();
+    const scheduler = new FrameScheduler({ ...fake, now: () => 0 });
+    const task = vi.fn();
+    scheduler.addTask(task);
+    task.mockImplementationOnce(() => {
+      scheduler.stop();
+      scheduler.start();
+    });
+    scheduler.start();
+    fake.flush(16);
+    expect(fake.pending).toBe(1);
+    scheduler.afterNextFrame(() => {
+      scheduler.setManual(true);
+      scheduler.setManual(false);
+    });
+    fake.flush(32);
+    expect(fake.pending).toBe(1);
+    fake.flush(48);
+    expect(task).toHaveBeenCalledTimes(3);
+    scheduler.stop();
+    expect(fake.pending).toBe(0);
+  });
+
+  it('waits when started hidden and cancels a frame hidden by a task', () => {
+    const fake = makeFakeRaf();
+    const scheduler = new FrameScheduler({ ...fake, now: () => 0 });
+    let hidden = true;
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden });
+    scheduler.start();
+    expect(fake.pending).toBe(0);
+    hidden = false;
+    document.dispatchEvent(new Event('visibilitychange'));
+    expect(fake.pending).toBe(1);
+    scheduler.afterNextFrame(() => {
+      hidden = true;
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    fake.flush(16);
+    expect(fake.pending).toBe(0);
+    scheduler.stop();
   });
 
   it('pauses ticking while document.hidden is true', () => {
@@ -160,6 +226,40 @@ describe('FrameScheduler', () => {
     scheduler.stop();
   });
 
+  it('redraws edits at the paused time and resumes from that same time', () => {
+    let now = 1000;
+    const fake = makeFakeRaf();
+    const scheduler = new FrameScheduler({ ...fake, now: () => now });
+    const seen: FrameState[] = [];
+    scheduler.addTask(frame => seen.push(frame));
+    scheduler.start();
+    now += 32;
+    fake.flush(now);
+    scheduler.setManual(true);
+    expect(scheduler.isRunning).toBe(true);
+    expect(scheduler.isManual).toBe(true);
+
+    // An edit and a later texture arrival each need an image at the
+    // same instant. The time between them belongs to the viewer.
+    scheduler.step(0);
+    now += 12_000;
+    scheduler.step(0);
+    expect(seen.map(f => [f.frame, f.dt, f.elapsed, f.now])).toEqual([
+      [1, 0.032, 0.032, 1032],
+      [2, 0, 0.032, 1032],
+      [3, 0, 0.032, 1032],
+    ]);
+    expect(fake.pending).toBe(0);
+
+    scheduler.setManual(false);
+    now += 16;
+    fake.flush(now);
+    expect(seen).toHaveLength(4);
+    expect(seen[3]!.elapsed).toBeCloseTo(0.048, 6);
+    expect(fake.pending).toBe(1);
+    scheduler.stop();
+  });
+
   it('step() refuses live mode and a bad dt', () => {
     const scheduler = new FrameScheduler({
       requestAnimationFrame: () => 1,
@@ -193,22 +293,34 @@ describe('FrameScheduler', () => {
     scheduler.stop();
   });
 
-  it('neither start() nor a visibility change restarts the loop in manual mode', () => {
+  it('keeps the first still at zero while the consumer chooses whether to play', () => {
+    let now = 100;
     const fake = makeFakeRaf();
-    let requests = 0;
-    const scheduler = new FrameScheduler({
-      requestAnimationFrame: (cb) => {
-        requests += 1;
-        return fake.requestAnimationFrame(cb);
-      },
-      cancelAnimationFrame: fake.cancelAnimationFrame,
-      now: () => 0,
-    });
+    const request = vi.fn(fake.requestAnimationFrame);
+    const scheduler = new FrameScheduler({ ...fake, requestAnimationFrame: request, now: () => now });
+    const seen: FrameState[] = [];
+    scheduler.addTask(frame => seen.push(frame));
     scheduler.setManual(true);
     scheduler.start();
+    expect(fake.pending).toBe(0);
+
+    // A visibility change and an animation frame can both land before
+    // the UI has read the motion preference and set up the initial pose.
     Object.defineProperty(document, 'hidden', { configurable: true, get: () => false });
     document.dispatchEvent(new Event('visibilitychange'));
-    expect(requests).toBe(0);
+    expect(fake.pending).toBe(0);
+    expect(request).not.toHaveBeenCalled();
+    now += 500;
+    fake.flush(now);
+    expect(seen).toHaveLength(0);
+    scheduler.step(0);
+    expect(seen).toMatchObject([{ frame: 1, elapsed: 0, dt: 0, now: 100 }]);
+
+    scheduler.setManual(false);
+    now += 16;
+    fake.flush(now);
+    expect(seen[1]).toMatchObject({ frame: 2, elapsed: 0.016, dt: 0.016 });
+    expect(fake.pending).toBe(1);
     scheduler.stop();
   });
 
