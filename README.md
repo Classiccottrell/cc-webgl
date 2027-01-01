@@ -105,6 +105,27 @@ uniforms.uForm.value.set(1 - t, 0, t, 1);         // Solid to Gas at t, no Liqui
   update `fluid.time` in seconds to ripple the upper surface. The waves stay
   on the world XZ plane as the camera moves. A reflection cube with mipmaps
   keeps highlights continuous near the rim.
+
+  Thin strands can fuse into a wall as soon as the first drops fall.
+  Set `uStrandWeight` between 0 and 1 to settle the lower turns first.
+  At 1 a point at the top of a unit sphere follows the square of the
+  eased melt amount. A point at the bottom follows its complement
+  `1 - (1 - amount)²`. Both reach the same pool. The sprite, depth
+  and thickness passes share this value. It defaults to 0.
+
+  The radius of a particle matters too. Start small enough to keep the
+  gaps open and grow it as the pool fills. For a fine coil framed at
+  one world unit, set these values in the existing frame task.
+
+  ```ts
+  uniforms.uStrandWeight.value = 1;
+  const hold = 1 - THREE.MathUtils.smoothstep(uniforms.uDisperse.value, 0.39, 0.64);
+  fluid.liquidUniforms.uRadius.value = 0.062 - 0.037 * hold * hold;
+  ```
+
+  Reset both values for a solid body. `createMatterUniforms()` supplies
+  the new field. Hand-built uniform maps without it still work.
+
 - **Gas** diffuses into fine wisps.
 - Cursor (`uMode`): `MatterCursor.push | attract | vortex | scatter | wake | off`, with
   `uPointer`, `uPush`, `uStrength`, `uReachK`; Wake reads `uTrail` (16 marks, newest first).

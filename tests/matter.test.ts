@@ -94,6 +94,31 @@ describe('matter materials', () => {
     expect(sprite.defines).not.toHaveProperty('DEPTH_PASS');
   });
 
+  it('opts into strand motion across the three passes together', () => {
+    const u = createMatterUniforms();
+    const sprite = createMatterMaterial(u);
+    const { depth, thickness } = createMatterLiquidMaterials(u);
+    expect(u.uStrandWeight.value).toBe(0);
+    u.uStrandWeight.value = 0.7;
+    for (const pass of [sprite, depth, thickness]) {
+      expect(pass.uniforms.uStrandWeight).toBe(u.uStrandWeight);
+      expect(pass.uniforms.uStrandWeight!.value).toBe(0.7);
+      pass.dispose();
+    }
+  });
+
+  it('keeps an older caller’s shared uniforms and defaults to the original fall', () => {
+    const { uStrandWeight: _, ...legacy } = createMatterUniforms();
+    const sprite = createMatterMaterial(legacy);
+    const { depth, thickness } = createMatterLiquidMaterials(legacy);
+    expect(legacy).not.toHaveProperty('uStrandWeight');
+    for (const pass of [sprite, depth, thickness]) {
+      expect(pass.uniforms.uStrandWeight!.value).toBe(0);
+      expect(pass.uniforms.uDisperse).toBe(legacy.uDisperse);
+      pass.dispose();
+    }
+  });
+
   it('declares every uniform the vertex program reads', () => {
     const u = createMatterUniforms();
     const declared = [...MATTER_VERTEX.matchAll(/uniform\s+\w+\s+([^;]+);/g)]
