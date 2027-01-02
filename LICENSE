@@ -1,0 +1,77 @@
+cc-webgl License
+
+Copyright (c) 2026-2027 Matt Cottrell. All rights reserved.
+
+cc-webgl is not open source. You need permission before you use it, and you
+need to credit it when you do.
+
+1. What you can do without asking
+
+   You can read this code. GitHub's Terms of Service also let you view and fork
+   this repository on GitHub.
+
+2. What needs permission
+
+   Everything else needs written permission from Matt Cottrell first. That
+   includes running, copying, modifying, building, publishing, hosting,
+   distributing or selling cc-webgl, and using any part of it in another
+   project, whether or not that project makes money.
+
+3. How to ask
+
+   Open an issue at https://github.com/Classiccottrell/cc-webgl/issues. Say who
+   you are, what you want to use, and where it will appear. No reply means no
+   permission.
+
+4. Credit
+
+   If you get permission, you must credit cc-webgl. Put this where people using
+   your project can see it, such as a footer, an about page or a README:
+
+       Uses cc-webgl by Matt Cottrell
+       https://github.com/Classiccottrell/cc-webgl
+
+   Keep this file with every copy of the code. Any different credit has to be
+   agreed in writing.
+
+5. Limits
+
+   Permission covers only the person and the use it was given for. You cannot
+   pass it on. It ends if you remove the credit or go beyond what was agreed,
+   and you must then stop using cc-webgl.
+
+6. Other people's software
+
+   three, React, GSAP, Lenis and other dependencies are not covered by this
+   license. They keep their own.
+
+   The simplex noise functions in src/matter/glsl.ts are not covered either.
+   They come from webgl-noise (https://github.com/ashima/webgl-noise) and stay
+   under its MIT license:
+
+       Copyright (C) 2011 by Ashima Arts (Simplex noise)
+       Copyright (C) 2011-2016 by Stefan Gustavson (Classic noise and others)
+
+       Permission is hereby granted, free of charge, to any person obtaining a copy
+       of this software and associated documentation files (the "Software"), to deal
+       in the Software without restriction, including without limitation the rights
+       to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+       copies of the Software, and to permit persons to whom the Software is
+       furnished to do so, subject to the following conditions:
+
+       The above copyright notice and this permission notice shall be included in
+       all copies or substantial portions of the Software.
+
+       THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+       IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+       FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+       AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+       LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+       OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+       THE SOFTWARE.
+
+7. No warranty
+
+   cc-webgl is provided "as is", without warranty of any kind, express or
+   implied. Matt Cottrell is not liable for any claim, damages or other
+   liability arising from cc-webgl or its use.
